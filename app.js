@@ -240,16 +240,20 @@ $('#read').onclick = async () => {
   try {
     const data = await fileToB64(f);
     const mime = f.type || 'image/jpeg';
-    const prompt = 'This is a screenshot of the NYT Crossplay game (a 15x15 grid like Scrabble, plus a tile tray of up to 7 letter tiles at the bottom). ' +
-      'Return a JSON object only, no markdown: {"board": [exactly 15 strings of 15 characters each, one per board row left-to-right top-to-bottom, ' +
-      '"." for an empty square, an uppercase letter for a tile, lowercase for a blank tile], ' +
-      '"rack": "the tray letters, up to 7 chars, ? for a blank tile"}. Best guess if unsure.';
+    const prompt = 'This image shows a word game: a 15x15 board grid (like Scrabble) and a tile tray of up to 7 letter tiles. ' +
+      'Rules: the small superscript number on each tile is its point value, IGNORE it. A tile with superscript 0 is a BLANK tile. ' +
+      'Return a JSON object only, no markdown: {"tiles":[[row,col,"LETTER"],...] using 0-indexed row and column (0-14), ' +
+      'lowercase the letter for blank tiles, and "rack":"the tray letters, up to 7 chars, ? for a blank tile"}. ' +
+      'Check every tile\'s row and column carefully before answering.';
     const txt = await readImage(key, prompt, data, mime);
     const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
-    if (!g.board || g.board.length !== 15 || g.board.some(r => typeof r !== 'string'))
-      throw new Error('Read succeeded but board shape was wrong — retake the screenshot showing the full grid.');
-    board = g.board.map(row => row.padEnd(15, '.').slice(0, 15).split('')
-      .map(ch => ch === '.' ? '' : ch));
+    if (!Array.isArray(g.tiles)) throw new Error('Read succeeded but format was wrong — retake the screenshot.');
+    board = board.map(r => r.map(() => ''));
+    g.tiles.forEach(t => {
+      const [r, c, ch] = t;
+      if (r >= 0 && r < SIZE && c >= 0 && c < SIZE && /^[a-zA-Z]$/.test(String(ch)))
+        board[r][c] = String(ch);
+    });
     if (g.rack) $('#rack').value = g.rack.replace(/[^A-Za-z?]/g, '').toUpperCase();
     $('#photo-status').textContent = 'Board loaded — check it on the Board tab, fix any misreads, then Find best moves.';
     document.querySelector('[data-tab="board"]').click();
