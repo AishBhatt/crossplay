@@ -129,27 +129,35 @@ $('#solve').onclick = () => {
   setStatus('Searching…');
   setTimeout(() => {
     const t0 = performance.now();
-    const moves = findMoves(board, rack);
-    setStatus(`${moves.length} legal moves in ${(performance.now() - t0).toFixed(0)}ms`);
-    showMoves(moves.slice(0, 25));
+    lastMoves = findMoves(board, rack);
+    setStatus(`${lastMoves.length} legal moves in ${(performance.now() - t0).toFixed(0)}ms`);
+    showMoves(lastMoves.slice(0, 25));
   }, 30);
 };
 
 function setStatus(s) { $('#status').textContent = s; }
+let lastMoves = [];
+$('#safe-only').onchange = () => { if (lastMoves.length) showMoves(lastMoves.slice(0, 25)); };
 
 function showMoves(moves) {
   const ol = $('#moves');
   ol.innerHTML = '';
+  const safeOnly = $('#safe-only').checked;
+  let shown = 0;
   moves.forEach(m => {
+    const danger = (m.opens || []).map(o => o.split('@')[0]);
+    if (safeOnly && danger.length) return;
+    shown++;
     const li = document.createElement('li');
     const pos = String.fromCharCode(65 + m.row) + (m.col + 1) + (m.dir === 'D' ? '↓' : '→');
     li.innerHTML = `<span class="mv-score">${m.score}</span><b>${m.word}</b>` +
       `<span class="mv-pos">${pos}</span>` +
-      (m.cross.length ? `<span class="mv-pos">+ ${m.cross.map(x => x.word).join(', ')}</span>` : '');
+      (m.cross.length ? `<span class="mv-pos">+ ${m.cross.map(x => x.word).join(', ')}</span>` : '') +
+      (danger.length ? `<span class="mv-danger">⚠ opens ${danger.join(', ')}</span>` : '');
     li.onclick = () => render(m.tiles);
     ol.appendChild(li);
   });
-  if (!moves.length) ol.innerHTML = '<li>No legal moves — try swapping tiles.</li>';
+  if (!shown) ol.innerHTML = `<li>${moves.length ? 'All moves open bonus squares — uncheck the filter.' : 'No legal moves — try swapping tiles.'}</li>`;
 }
 
 // ---------- word finder ----------

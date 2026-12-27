@@ -35,7 +35,8 @@ loadDict().then(()=>{
   const ol=document.getElementById('moves');
   moves.slice(0,10).forEach(m=>{
     const li=document.createElement('li');
-    li.innerHTML=`<span class="mv-score">${m.score}</span><b>${m.word}</b><span class="mv-pos">${String.fromCharCode(65+m.row)}${m.col+1}${m.dir==='D'?'↓':'→'}</span>`+(m.cross.length?`<span class="mv-pos">+ ${m.cross.map(x=>x.word).join(', ')}</span>`:'');
+    const danger=(m.opens||[]).map(o=>o.split('@')[0]);
+    li.innerHTML=`<span class="mv-score">${m.score}</span><b>${m.word}</b><span class="mv-pos">${String.fromCharCode(65+m.row)}${m.col+1}${m.dir==='D'?'↓':'→'}</span>`+(m.cross.length?`<span class="mv-pos">+ ${m.cross.map(x=>x.word).join(', ')}</span>`:'')+(danger.length?`<span class="mv-danger">⚠ opens ${danger.join(', ')}</span>`:'');
     li.onclick=()=>{highlight=m.tiles;render();};
     ol.appendChild(li);
   });

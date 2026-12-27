@@ -61,7 +61,7 @@ function findMoves(board, rack) {
   }
 
   const seen = new Set();
-  return moves
+  const ranked = moves
     .sort((a, b) => b.score - a.score)
     .filter(m => {
       const nt = m.tiles.filter(t => t.isNew).map(t => t.r + ',' + t.c).join(';');
@@ -70,6 +70,46 @@ function findMoves(board, rack) {
       seen.add(k);
       return true;
     });
+  const before = reachableWM(board);
+  ranked.slice(0, 60).forEach(m => m.opens = openedBonus(board, m.tiles, before));
+  return ranked;
+}
+
+// Which word-multiplier squares can an opponent already reach?
+// A square is reachable if a word through it could anchor to existing tiles:
+// along either axis, within 7 empty cells of it, a cell is occupied or has an
+// occupied perpendicular neighbor (cross-word anchor).
+function reachableWM(board) {
+  const occ = (r, c) => r >= 0 && r < SIZE && c >= 0 && c < SIZE && !!board[r][c];
+  const out = new Set();
+  for (const key in BONUS) {
+    const t = BONUS[key];
+    if (t !== '2W' && t !== '3W') continue;
+    const [r, c] = key.split(',').map(Number);
+    if (board[r][c]) continue;
+    let ok = false;
+    for (const [dr, dc] of [[0, 1], [1, 0]]) {
+      for (const sgn of [1, -1]) {
+        let gap = 0;
+        for (let k = 1; k < SIZE; k++) {
+          const rr = r + dr * k * sgn, cc = c + dc * k * sgn;
+          if (rr < 0 || rr >= SIZE || cc < 0 || cc >= SIZE) break;
+          if (occ(rr, cc) || occ(rr + dc, cc + dr) || occ(rr - dc, cc - dr)) { ok = true; break; }
+          if (++gap > 7) break;
+        }
+        if (ok) break;
+      }
+      if (ok) break;
+    }
+    if (ok) out.add(t + '@' + r + ',' + c);
+  }
+  return out;
+}
+
+function openedBonus(board, tiles, before) {
+  const b2 = board.map(r => r.slice());
+  tiles.forEach(t => { if (t.isNew) b2[t.r][t.c] = t.ch; });
+  return [...reachableWM(b2)].filter(x => !before.has(x));
 }
 
 function genWord(counts0, at, row, L, R, dir, board, boardEmpty, moves) {
