@@ -193,7 +193,7 @@ $('#f-read').onclick = async () => {
 
 // ---------- photo mode (Gemini) ----------
 // ?key=AIza... in the URL saves the key to this device, then stays in the URL.
-const urlKey = new URLSearchParams(location.search).get('key');
+const urlKey = (new URLSearchParams(location.search).get('key') || '').trim();
 if (urlKey) {
   localStorage.setItem('gemini_key', urlKey);
   // Keep ?key= in the URL so Add-to-Home-Screen bakes it into the icon.
@@ -217,10 +217,9 @@ const GEMINI_MODELS = [
   'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash',
   'gemini-3.7-flash', 'gemini-3.8-flash',
   'gemini-flash-lite-latest', 'gemini-flash-latest',
-  'gemini-2.5-flash-lite', 'gemini-2.5-flash',
 ];
 async function readImage(key, prompt, data, mime) {
-  let lastErr = 'no models tried';
+  const errs = [];
   for (const model of GEMINI_MODELS) {
     try {
       const res = await fetch(
@@ -231,13 +230,13 @@ async function readImage(key, prompt, data, mime) {
               { text: prompt },
               { inline_data: { mime_type: mime, data } }] }] }) });
       const j = await res.json();
-      if (!res.ok) { lastErr = model + ': ' + ((j.error && j.error.message) || res.status); continue; }
+      if (!res.ok) { errs.push(model + ': ' + ((j.error && j.error.message) || res.status)); continue; }
       const txt = (j.candidates[0].content.parts || []).map(p => p.text || '').join('');
       if (txt) return txt;
-      lastErr = model + ': empty response';
-    } catch (e) { lastErr = model + ': ' + e.message; }
+      errs.push(model + ': empty response');
+    } catch (e) { errs.push(model + ': ' + e.message); }
   }
-  throw new Error(lastErr);
+  throw new Error(errs.join(' | '));
 }
 $('#read').onclick = async () => {
   const key = localStorage.getItem('gemini_key');
