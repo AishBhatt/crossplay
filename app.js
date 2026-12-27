@@ -193,13 +193,13 @@ $('#f-read').onclick = async () => {
 
 // ---------- photo mode (Gemini) ----------
 // ?key=AIza... in the URL saves the key to this device, then stays in the URL.
-const urlKey = (new URLSearchParams(location.search).get('key') || '').trim();
+const urlKey = (new URLSearchParams(location.search).get('key') || '').trim().replace(/^key=/i, '');
 if (urlKey) {
   localStorage.setItem('gemini_key', urlKey);
   // Keep ?key= in the URL so Add-to-Home-Screen bakes it into the icon.
   $('#photo-status').textContent = 'Key saved from link ✓';
 }
-function getKey() { return (localStorage.getItem('gemini_key') || '').trim(); }
+function getKey() { return (localStorage.getItem('gemini_key') || '').trim().replace(/^key=/i, ''); }
 function keyEcho() {
   const k = getKey();
   $('#keyecho').textContent = k
