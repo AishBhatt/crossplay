@@ -207,9 +207,9 @@ $('#photo').onchange = e => {
 };
 // New Google "Interactions API" (v1beta) — what current keys support.
 async function readBoardInteractions(key, prompt, data, mime) {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions?key=' + key, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': '2026-05-20' },
+    headers: { 'Content-Type': 'text/plain' }, // simple request = no CORS preflight
     body: JSON.stringify({
       model: 'gemini-helium', store: false,
       input: [
