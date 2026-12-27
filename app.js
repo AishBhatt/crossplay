@@ -155,9 +155,8 @@ function showMoves(moves) {
 // ---------- word finder ----------
 $('#f-go').onclick = () => {
   const rack = $('#f-rack').value.toUpperCase().replace(/[^A-Z?]/g, '');
-  const pat = $('#f-pattern').value.toUpperCase();
-  if (!pat) return;
-  const res = findWords(rack, pat, $('#f-fixed').checked);
+  const pat = $('#f-pattern').value.toUpperCase().trim();
+  const res = pat ? findWords(rack, pat, $('#f-fixed').checked) : rackWords(rack);
   const ol = $('#f-results');
   ol.innerHTML = res.slice(0, 100).map(w =>
     `<li><span class="mv-score">${baseScore(w)}</span><b>${w}</b></li>`).join('') ||
@@ -166,6 +165,12 @@ $('#f-go').onclick = () => {
 };
 
 // ---------- photo mode (Gemini) ----------
+// ?key=AIza... in the URL saves the key to this device, then cleans the URL.
+const urlKey = new URLSearchParams(location.search).get('key');
+if (urlKey) {
+  localStorage.setItem('gemini_key', urlKey);
+  history.replaceState(null, '', location.pathname);
+}
 $('#apikey').value = localStorage.getItem('gemini_key') || '';
 $('#savekey').onclick = () => {
   localStorage.setItem('gemini_key', $('#apikey').value.trim());

@@ -211,3 +211,28 @@ function findWords(rack, pattern, fixedFromRack) {
 function baseScore(w) {
   return w.split('').reduce((s, c) => s + VALUES[c], 0);
 }
+
+// All words formable from the rack alone (no board), any length 2..7.
+function rackWords(rack, limit = 500) {
+  const counts = {};
+  rack.toUpperCase().split('').forEach(c => counts[c] = (counts[c] || 0) + 1);
+  const out = [];
+  const placed = [];
+  (function dfs(node, rem) {
+    if (out.length >= limit) return;
+    if (node.end && placed.length >= 2) out.push(placed.join(''));
+    for (const ch in rem) {
+      if (!rem[ch]) continue;
+      rem[ch]--;
+      if (ch === '?') {
+        for (let z = 0; z < 26; z++) {
+          const L = String.fromCharCode(65 + z);
+          if (node.ch[L]) { placed.push(L); dfs(node.ch[L], rem); placed.pop(); }
+        }
+      } else if (node.ch[ch]) { placed.push(ch); dfs(node.ch[ch], rem); placed.pop(); }
+      rem[ch]++;
+      if (out.length >= limit) return;
+    }
+  })(TRIE, counts);
+  return out.sort((a, b) => baseScore(b) - baseScore(a));
+}
