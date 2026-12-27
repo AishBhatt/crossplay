@@ -178,6 +178,7 @@ $('#photo').onchange = e => {
   img.src = URL.createObjectURL(f);
   img.hidden = false;
 };
+const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
 $('#read').onclick = async () => {
   const key = localStorage.getItem('gemini_key');
   const f = $('#photo').files[0];
@@ -186,27 +187,37 @@ $('#read').onclick = async () => {
   $('#photo-status').textContent = 'Reading board…';
   try {
     const data = await fileToB64(f);
-    const res = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + key,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [
-          { text: 'This is a screenshot of the NYT Crossplay game (a 15x15 board like Scrabble). ' +
-            'Read the board and the player\'s tile tray. Reply with ONLY JSON, no markdown: ' +
-            '{"board":["...............", ... exactly 15 strings of 15 chars, "." for empty, ' +
-            'uppercase letters for tiles, lowercase for blank tiles], "rack":"XXXXXXX" ' +
-            '(up to 7 tray letters, "?" for blank tiles)}. Best guess if unsure.' },
-          { inline_data: { mime_type: f.type || 'image/jpeg', data } }] }] }) });
-    const j = await res.json();
-    const txt = j.candidates[0].content.parts[0].text.replace(/```json|```/g, '');
-    const g = JSON.parse(txt);
-    if (!g.board || g.board.length !== 15) throw new Error('Bad board read');
-    board = g.board.map(row => row.padEnd(15, '.').slice(0, 15).split('').map(ch => ch === '.' ? '' : ch));
-    if (g.rack) $('#rack').value = g.rack;
+    let j, lastErr;
+    for (const model of MODELS) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=` + key,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [
+              { text: 'This is a screenshot of the NYT Crossplay game (a 15x15 grid like Scrabble, plus a tile tray of up to 7 letter tiles at the bottom). ' +
+                'Return a JSON object: {"board": [exactly 15 strings of 15 characters each, one per board row left-to-right top-to-bottom, ' +
+                '"." for an empty square, an uppercase letter for a tile, lowercase for a blank tile], ' +
+                '"rack": "the tray letters, up to 7 chars, ? for a blank tile"}. Best guess if unsure.' },
+              { inline_data: { mime_type: f.type || 'image/jpeg', data } }] }],
+            generationConfig: { response_mime_type: 'application/json' } }) });
+      j = await res.json();
+      if (res.ok) break;
+      lastErr = (j.error && j.error.message) || res.status;
+      j = null;
+    }
+    if (!j) throw new Error('Gemini API: ' + lastErr);
+    const txt = j.candidates[0].content.parts.map(p => p.text || '').join('');
+    const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+    if (!g.board || g.board.length !== 15 || g.board.some(r => typeof r !== 'string'))
+      throw new Error('Read succeeded but board shape was wrong — retake the screenshot showing the full grid.');
+    board = g.board.map(row => row.padEnd(15, '.').slice(0, 15).split('')
+      .map(ch => ch === '.' ? '' : ch));
+    if (g.rack) $('#rack').value = g.rack.replace(/[^A-Za-z?]/g, '').toUpperCase();
     $('#photo-status').textContent = 'Board loaded — check it on the Board tab, fix any misreads, then Find best moves.';
     document.querySelector('[data-tab="board"]').click();
     render();
   } catch (e) {
-    $('#photo-status').textContent = 'Could not read the image: ' + e.message + ' — try a tighter screenshot of just the board.';
+    $('#photo-status').textContent = 'Could not read the image: ' + e.message;
   }
 };
 function fileToB64(f) {
