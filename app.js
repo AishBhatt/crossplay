@@ -346,6 +346,37 @@ function labeledOverlay(img, g) {
   return g.cv.toDataURL('image/jpeg', 0.9).split(',')[1];
 }
 
+function cropRun(img, g, run) {
+  const cells = [];
+  if (run.dir === 'A') {
+    const c1 = Math.max(0, run.col - 2), c2 = Math.min(SIZE - 1, run.col + run.word.length + 1);
+    for (let c = c1; c <= c2; c++) cells.push([run.row, c]);
+  } else {
+    const r1 = Math.max(0, run.row - 2), r2 = Math.min(SIZE - 1, run.row + run.word.length + 1);
+    for (let r = r1; r <= r2; r++) cells.push([r, run.col]);
+  }
+  let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
+  cells.forEach(([r, c]) => {
+    x0 = Math.min(x0, g.x0 + c * g.px); x1 = Math.max(x1, g.x0 + (c + 1) * g.px);
+    y0 = Math.min(y0, g.y0 + r * g.py); y1 = Math.max(y1, g.y0 + (r + 1) * g.py);
+  });
+  const scale = Math.min(4, 900 / Math.max(x1 - x0, y1 - y0));
+  const cv = document.createElement('canvas');
+  cv.width = (x1 - x0) * scale; cv.height = (y1 - y0) * scale;
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height);
+  ctx.fillStyle = 'rgba(255,0,0,0.95)';
+  ctx.font = `${Math.max(11, g.px * scale * 0.18) | 0}px monospace`;
+  cells.forEach(([r, c]) =>
+    ctx.fillText(`${r},${c}`, (g.x0 + c * g.px - x0) * scale + 1, (g.y0 + r * g.py - y0) * scale + 12));
+  return cv.toDataURL('image/png').split(',')[1];
+}
+
+const STRIP_PROMPT = 'This is an enlarged strip from a word-game board. Each cell has a small red "row,col" label. ' +
+  'Report EVERY labeled cell: [row,col,"L"] if it contains a letter tile (lowercase the letter if its superscript is 0 = blank tile), ' +
+  'or [row,col,"."] if the cell is empty. Return JSON only: {"cells":[[row,col,"L"|"."],...]}';
+
 $('#read').onclick = async () => {
   const key = getKey();
   const f = $('#photo').files[0];
@@ -356,7 +387,7 @@ $('#read').onclick = async () => {
     const data = await fileToB64(f);
     const mime = f.type || 'image/jpeg';
     const img = await loadImg(data, mime);
-    let readData = data, readMime = mime, readPrompt;
+    let readData = data, readMime = mime, readPrompt, grid = null;
     try {
       $('#photo-status').textContent = 'Locating grid…';
       const bt = await readImage(key,
@@ -365,7 +396,7 @@ $('#read').onclick = async () => {
         '(top-left corner of the row-0/col-0 cell, bottom-right corner of the row-14/col-14 cell). ' +
         'Do not include the tile tray or score text.', data, mime);
       const b = JSON.parse(bt.slice(bt.indexOf('{'), bt.lastIndexOf('}') + 1));
-      const grid = refineGrid(img, b);
+      grid = refineGrid(img, b);
       if (grid) {
         readData = labeledOverlay(img, grid);
         readMime = 'image/jpeg';
@@ -394,6 +425,23 @@ $('#read').onclick = async () => {
         board[r][c] = String(ch);
     });
     if (g.rack) $('#rack').value = g.rack.replace(/[^A-Za-z?]/g, '').toUpperCase();
+    if (grid) {
+      for (let pass = 0; pass < 3; pass++) {
+        const bad = invalidRuns(board);
+        if (!bad.length) break;
+        $('#photo-status').textContent = `Re-checking ${bad.length} suspicious word(s)…`;
+        for (const run of bad.slice(0, 6)) {
+          try {
+            const ans = await readImage(key, STRIP_PROMPT, cropRun(img, grid, run), 'image/png');
+            const s = JSON.parse(ans.slice(ans.indexOf('{'), ans.lastIndexOf('}') + 1));
+            if (Array.isArray(s.cells)) s.cells.forEach(([r, c, v]) => {
+              if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return;
+              board[r][c] = v === '.' ? '' : (/^[a-zA-Z]$/.test(String(v)) ? String(v) : board[r][c]);
+            });
+          } catch (_) { /* keep best guess */ }
+        }
+      }
+    }
     const warn = boardWarnings();
     $('#photo-status').textContent = warn
       ? 'Board loaded — WARNING, some words look wrong:' + warn
