@@ -186,11 +186,11 @@ $('#f-read').onclick = async () => {
 };
 
 // ---------- photo mode (Gemini) ----------
-// ?key=AIza... in the URL saves the key to this device, then cleans the URL.
+// ?key=AIza... in the URL saves the key to this device, then stays in the URL.
 const urlKey = new URLSearchParams(location.search).get('key');
 if (urlKey) {
   localStorage.setItem('gemini_key', urlKey);
-  history.replaceState(null, '', location.pathname);
+  // Keep ?key= in the URL so Add-to-Home-Screen bakes it into the icon.
   $('#photo-status').textContent = 'Key saved from link ✓';
 }
 $('#apikey').value = localStorage.getItem('gemini_key') || '';
