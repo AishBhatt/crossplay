@@ -178,7 +178,20 @@ $('#photo').onchange = e => {
   img.src = URL.createObjectURL(f);
   img.hidden = false;
 };
-const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+async function pickModel(key) {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + key);
+  const j = await res.json();
+  const ok = (j.models || []).filter(m =>
+    (m.supportedGenerationMethods || []).includes('generateContent'));
+  if (!ok.length) throw new Error('No usable models for this key: ' + ((j.error && j.error.message) || 'none'));
+  // Prefer flash variants (vision + cheap); newest name last in list order, so reverse-sort.
+  const name = m => m.name.split('/').pop();
+  const flash = ok.filter(m => /flash/i.test(name(m)));
+  const pool = (flash.length ? flash : ok).map(m => name(m)).sort().reverse();
+  return pool[0];
+}
+
+const MODELS = [];
 $('#read').onclick = async () => {
   const key = localStorage.getItem('gemini_key');
   const f = $('#photo').files[0];
@@ -187,8 +200,12 @@ $('#read').onclick = async () => {
   $('#photo-status').textContent = 'Reading board…';
   try {
     const data = await fileToB64(f);
+    let models;
+    try { models = [await pickModel(key), 'gemini-3.5-flash', 'gemini-3-flash']; }
+    catch (e) { models = ['gemini-3.5-flash', 'gemini-3-flash']; }
+    models = [...new Set(models)];
     let j, lastErr;
-    for (const model of MODELS) {
+    for (const model of models) {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=` + key,
         { method: 'POST', headers: { 'Content-Type': 'application/json' },
