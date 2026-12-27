@@ -164,12 +164,34 @@ $('#f-go').onclick = () => {
   if (res.length > 100) ol.innerHTML += `<li class="hint">…and ${res.length - 100} more</li>`;
 };
 
+// ---------- word finder: read letters from a photo ----------
+$('#f-read').onclick = async () => {
+  const key = localStorage.getItem('gemini_key');
+  const f = $('#f-photo').files[0];
+  if (!key) return alert('Add your Gemini API key in the Photo tab first.');
+  if (!f) return alert('Choose a photo of your tiles first.');
+  try {
+    const data = await fileToB64(f);
+    const prompt = 'This photo shows a row of letter tiles (a word game tile tray, up to 7 tiles). ' +
+      'Return a JSON object only, no markdown: {"rack":"the letters left to right, up to 7 chars, ? for a blank tile"}. Best guess if unsure.';
+    let txt;
+    try { txt = await readBoardInteractions(key, prompt, data, f.type || 'image/jpeg'); }
+    catch (e) { txt = await readBoardGenerate(key, await pickModel(key), prompt, data, f.type || 'image/jpeg'); }
+    const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+    $('#f-rack').value = (g.rack || '').replace(/[^A-Za-z?]/g, '').toUpperCase().slice(0, 7);
+    $('#f-go').click();
+  } catch (e) {
+    alert('Could not read letters: ' + e.message);
+  }
+};
+
 // ---------- photo mode (Gemini) ----------
 // ?key=AIza... in the URL saves the key to this device, then cleans the URL.
 const urlKey = new URLSearchParams(location.search).get('key');
 if (urlKey) {
   localStorage.setItem('gemini_key', urlKey);
   history.replaceState(null, '', location.pathname);
+  $('#photo-status').textContent = 'Key saved from link ✓';
 }
 $('#apikey').value = localStorage.getItem('gemini_key') || '';
 $('#savekey').onclick = () => {
