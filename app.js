@@ -262,6 +262,83 @@ async function readImage(key, prompt, data, mime) {
   }
   throw new Error(errs.join(' | '));
 }
+function loadImg(data, mime) {
+  return new Promise((ok, err) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = err;
+    img.src = `data:${mime};base64,${data}`;
+  });
+}
+
+// Refine rough AI bounds into a precise 16-line grid by finding the white
+// gutters between cells. Returns {x0, y0, px, py} (origin + pitch) or null.
+function refineGrid(img, b) {
+  const W = img.naturalWidth, H = img.naturalHeight;
+  if (!(b.x1 > b.x0 + 100) || !(b.y1 > b.y0 + 100) || b.x0 < 0 || b.y0 < 0 || b.x1 > W || b.y1 > H) return null;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const lum = (x, y) => { const i = (y * W + x) * 4; return (d[i] + d[i + 1] + d[i + 2]) / 3; };
+  const cellX = (b.x1 - b.x0) / 15, cellY = (b.y1 - b.y0) / 15;
+
+  function fit(pitch, profAt, grayAt, lo, hi) {
+    let best = null;
+    for (let o = Math.max(0, lo); o <= hi; o += 0.5)
+      for (let p = pitch - 3; p <= pitch + 3; p += 0.5) {
+        const lines = []; let ok = true, wl = 0;
+        for (let i = 0; i < 16; i++) {
+          const x = Math.round(o + i * p);
+          const w = profAt(x);
+          if (w < 0) { ok = false; break; }
+          lines.push(x); wl += w;
+        }
+        if (!ok) continue;
+        const g = grayAt(lines[0] + 3, lines[1] - 3) + grayAt(lines[14] + 3, lines[15] - 3);
+        const s = wl * g;
+        if (!best || s > best.s) best = { s, o, p };
+      }
+    return best;
+  }
+
+  const yA = Math.max(0, b.y0 | 0), yB = Math.min(H - 1, b.y1 | 0);
+  const profX = new Array(W).fill(0);
+  for (let x = 0; x < W; x++)
+    for (let y = yA; y < yB; y += 2) if (lum(x, y) > 245) profX[x]++;
+  const grayX = (a, c) => { let n = 0, g = 0; for (let y = yA; y < yB; y += 4) for (let x = a; x < c; x += 2) { n++; if (lum(x, y) < 245) g++; } return n ? g / n : 0; };
+  const fx = fit(cellX, x => (x >= 1 && x < W - 1) ? profX[x - 1] + profX[x] + profX[x + 1] : -1,
+    grayX, b.x0 - 45, b.x0 + 20);
+  if (!fx) return null;
+
+  const xA = Math.max(0, fx.o | 0), xB = Math.min(W - 1, Math.ceil(fx.o + 15 * fx.p));
+  const profY = new Array(H).fill(0);
+  for (let y = 0; y < H; y++)
+    for (let x = xA; x < xB; x += 2) if (lum(x, y) > 245) profY[y]++;
+  const grayY = (a, c) => { let n = 0, g = 0; for (let y = a; y < c; y += 2) for (let x = xA; x < xB; x += 4) { n++; if (lum(x, y) < 245) g++; } return n ? g / n : 0; };
+  const fy = fit(cellY, y => (y >= 1 && y < H - 1) ? profY[y - 1] + profY[y] + profY[y + 1] : -1,
+    grayY, b.y0 - 45, b.y0 + 20);
+  if (!fy) return null;
+  return { x0: fx.o, y0: fy.o, px: fx.p, py: fy.p, cv };
+}
+
+function labeledOverlay(img, g) {
+  const ctx = g.cv.getContext('2d');
+  ctx.strokeStyle = 'rgba(255,0,0,0.75)'; ctx.lineWidth = 1;
+  ctx.fillStyle = 'rgba(255,0,0,0.9)';
+  ctx.font = `${Math.max(8, g.px * 0.22) | 0}px monospace`;
+  for (let i = 0; i < 16; i++) {
+    const x = g.x0 + i * g.px, y = g.y0 + i * g.py;
+    ctx.beginPath(); ctx.moveTo(x, g.y0); ctx.lineTo(x, g.y0 + 15 * g.py); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(g.x0, y); ctx.lineTo(g.x0 + 15 * g.px, y); ctx.stroke();
+  }
+  for (let r = 0; r < 15; r++)
+    for (let c = 0; c < 15; c++)
+      ctx.fillText(`${r},${c}`, g.x0 + c * g.px + 1, g.y0 + r * g.py + 1 + ctx.measureText('M').width);
+  return g.cv.toDataURL('image/jpeg', 0.9).split(',')[1];
+}
+
 $('#read').onclick = async () => {
   const key = getKey();
   const f = $('#photo').files[0];
@@ -271,12 +348,36 @@ $('#read').onclick = async () => {
   try {
     const data = await fileToB64(f);
     const mime = f.type || 'image/jpeg';
-    const prompt = 'This image shows a word game: a 15x15 board grid (like Scrabble) and a tile tray of up to 7 letter tiles. ' +
-      'Rules: the small superscript number on each tile is its point value, IGNORE it. A tile with superscript 0 is a BLANK tile. ' +
-      'Return a JSON object only, no markdown: {"tiles":[[row,col,"LETTER"],...] using 0-indexed row and column (0-14), ' +
-      'lowercase the letter for blank tiles, and "rack":"the tray letters, up to 7 chars, ? for a blank tile"}. ' +
-      'Check every tile\'s row and column carefully before answering.';
-    const txt = await readImage(key, prompt, data, mime);
+    const img = await loadImg(data, mime);
+    let readData = data, readMime = mime, readPrompt;
+    try {
+      $('#photo-status').textContent = 'Locating grid…';
+      const bt = await readImage(key,
+        `Look at this ${img.naturalWidth}x${img.naturalHeight} word-game screenshot. Find the 15x15 square board grid. ` +
+        'Return JSON only: {"x0":N,"y0":N,"x1":N,"y1":N} = pixel coordinates of the OUTER edges of the board grid ' +
+        '(top-left corner of the row-0/col-0 cell, bottom-right corner of the row-14/col-14 cell). ' +
+        'Do not include the tile tray or score text.', data, mime);
+      const b = JSON.parse(bt.slice(bt.indexOf('{'), bt.lastIndexOf('}') + 1));
+      const grid = refineGrid(img, b);
+      if (grid) {
+        readData = labeledOverlay(img, grid);
+        readMime = 'image/jpeg';
+        readPrompt = 'This is a word-game board with a red grid overlaid. Each cell has a red label "row,col" ' +
+          '(0-indexed, row 0 at top, col 0 at left). For every cell containing a letter tile, ' +
+          'report [row,col,"LETTER"] using the label in that cell — lowercase the letter if its superscript is 0 (blank tile). ' +
+          'Also report the tile tray letters below the board as "rack". ' +
+          'Return JSON only: {"tiles":[[row,col,"L"],...],"rack":"..."}';
+      }
+    } catch (_) { /* fall back to plain read */ }
+    if (!readPrompt) {
+      readPrompt = 'This image shows a word game: a 15x15 board grid (like Scrabble) and a tile tray of up to 7 letter tiles. ' +
+        'Rules: the small superscript number on each tile is its point value, IGNORE it. A tile with superscript 0 is a BLANK tile. ' +
+        'Return a JSON object only, no markdown: {"tiles":[[row,col,"LETTER"],...] using 0-indexed row and column (0-14), ' +
+        'lowercase the letter for blank tiles, and "rack":"the tray letters, up to 7 chars, ? for a blank tile"}. ' +
+        'Check every tile\'s row and column carefully before answering.';
+    }
+    $('#photo-status').textContent = 'Reading tiles…';
+    const txt = await readImage(key, readPrompt, readData, readMime);
     const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     if (!Array.isArray(g.tiles)) throw new Error('Read succeeded but format was wrong — retake the screenshot.');
     board = board.map(r => r.map(() => ''));
