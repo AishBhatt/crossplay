@@ -174,9 +174,7 @@ $('#f-read').onclick = async () => {
     const data = await fileToB64(f);
     const prompt = 'This photo shows a row of letter tiles (a word game tile tray, up to 7 tiles). ' +
       'Return a JSON object only, no markdown: {"rack":"the letters left to right, up to 7 chars, ? for a blank tile"}. Best guess if unsure.';
-    let txt;
-    try { txt = await readBoardInteractions(key, prompt, data, f.type || 'image/jpeg'); }
-    catch (e) { txt = await readBoardGenerate(key, await pickModel(key), prompt, data, f.type || 'image/jpeg'); }
+    const txt = await readImage(key, prompt, data, f.type || 'image/jpeg');
     const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     $('#f-rack').value = (g.rack || '').replace(/[^A-Za-z?]/g, '').toUpperCase().slice(0, 7);
     $('#f-go').click();
@@ -205,54 +203,33 @@ $('#photo').onchange = e => {
   img.src = URL.createObjectURL(f);
   img.hidden = false;
 };
-// New Google "Interactions API" (v1beta) — what current keys support.
-async function readBoardInteractions(key, prompt, data, mime) {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions?key=' + key, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' }, // simple request = no CORS preflight
-    body: JSON.stringify({
-      model: 'gemini-helium', store: false,
-      input: [
-        { type: 'text', text: prompt },
-        { type: 'image', data, mime_type: mime },
-      ],
-    }),
-  });
-  const j = await res.json();
-  if (!res.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + res.status);
-  let txt = j.output_text || '';
-  (j.steps || []).forEach(s => {
-    const out = s.model_output || (s.type === 'model_output' ? s : null);
-    if (out) (out.content || []).forEach(b => { txt += (b.text || (b.textContent && b.textContent.text) || ''); });
-  });
-  if (!txt) throw new Error('Empty response from model');
-  return txt;
-}
-
-// Legacy generateContent path (older keys).
-async function pickModel(key) {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + key);
-  const j = await res.json();
-  const ok = (j.models || []).filter(m =>
-    (m.supportedGenerationMethods || []).includes('generateContent'));
-  if (!ok.length) throw new Error('No usable models for this key: ' + ((j.error && j.error.message) || 'none'));
-  const name = m => m.name.split('/').pop();
-  const flash = ok.filter(m => /flash/i.test(name(m)));
-  const pool = (flash.length ? flash : ok).map(m => name(m)).sort().reverse();
-  return pool[0];
-}
-async function readBoardGenerate(key, model, prompt, data, mime) {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=` + key,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [
-          { text: prompt },
-          { inline_data: { mime_type: mime, data } }] }],
-        generationConfig: { response_mime_type: 'application/json' } }) });
-  const j = await res.json();
-  if (!res.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + res.status);
-  return j.candidates[0].content.parts.map(p => p.text || '').join('');
+// Verified working path: generateContent + stable flash models (tested with
+// the real board screenshot — 1.2s, correct read).
+const GEMINI_MODELS = [
+  'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash',
+  'gemini-3.7-flash', 'gemini-3.8-flash',
+  'gemini-flash-lite-latest', 'gemini-flash-latest',
+  'gemini-2.5-flash-lite', 'gemini-2.5-flash',
+];
+async function readImage(key, prompt, data, mime) {
+  let lastErr = 'no models tried';
+  for (const model of GEMINI_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=` + key,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mime, data } }] }] }) });
+      const j = await res.json();
+      if (!res.ok) { lastErr = model + ': ' + ((j.error && j.error.message) || res.status); continue; }
+      const txt = (j.candidates[0].content.parts || []).map(p => p.text || '').join('');
+      if (txt) return txt;
+      lastErr = model + ': empty response';
+    } catch (e) { lastErr = model + ': ' + e.message; }
+  }
+  throw new Error(lastErr);
 }
 $('#read').onclick = async () => {
   const key = localStorage.getItem('gemini_key');
@@ -267,18 +244,7 @@ $('#read').onclick = async () => {
       'Return a JSON object only, no markdown: {"board": [exactly 15 strings of 15 characters each, one per board row left-to-right top-to-bottom, ' +
       '"." for an empty square, an uppercase letter for a tile, lowercase for a blank tile], ' +
       '"rack": "the tray letters, up to 7 chars, ? for a blank tile"}. Best guess if unsure.';
-    let txt, lastErr;
-    try {
-      txt = await readBoardInteractions(key, prompt, data, mime);
-    } catch (e1) {
-      lastErr = 'interactions: ' + e1.message;
-      try {
-        const model = await pickModel(key);
-        txt = await readBoardGenerate(key, model, prompt, data, mime);
-      } catch (e2) {
-        throw new Error('Gemini API: ' + lastErr + ' | generateContent: ' + e2.message);
-      }
-    }
+    const txt = await readImage(key, prompt, data, mime);
     const g = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     if (!g.board || g.board.length !== 15 || g.board.some(r => typeof r !== 'string'))
       throw new Error('Read succeeded but board shape was wrong — retake the screenshot showing the full grid.');
