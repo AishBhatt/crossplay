@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Crossplay Helper</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Crossplay Helper</h1>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="board">Board</button>
+  <button class="tab" data-tab="finder">Word Finder</button>
+  <button class="tab" data-tab="photo">Photo</button>
+</nav>
+
+<main>
+  <section id="tab-board">
+    <div class="row">
+      <label>Your tiles</label>
+      <input id="rack" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="e.g. AEIRST?">
+      <span class="hint">? = blank</span>
+    </div>
+    <div class="row">
+      <button id="solve" class="primary">Find best moves</button>
+      <button id="clear">Clear board</button>
+      <button id="edit-toggle" class="on">Edit board</button>
+    </div>
+    <div id="board"></div>
+    <div id="palette" hidden>
+      <div id="pal-letters"></div>
+      <div class="pal-row">
+        <button data-l="blank">blank</button>
+        <button data-l="del">⌫</button>
+        <button data-l="close">done</button>
+      </div>
+    </div>
+    <div id="status"></div>
+    <ol id="moves"></ol>
+  </section>
+
+  <section id="tab-finder" hidden>
+    <div class="row">
+      <label>Your tiles</label>
+      <input id="f-rack" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="AEIRST?">
+    </div>
+    <div class="row">
+      <label>Pattern</label>
+      <input id="f-pattern" autocomplete="off" autocapitalize="characters" placeholder="e.g. S..E or ..A..">
+      <button id="f-go" class="primary">Go</button>
+    </div>
+    <p class="hint">Letters = fixed positions, <b>.</b> = any letter from your tiles.<br>
+    “S..E” = 4-letter word starting S ending E. “..A” = 3 letters ending A.</p>
+    <div class="row"><label><input type="checkbox" id="f-fixed"> fixed letters also use my tiles</label></div>
+    <ol id="f-results"></ol>
+  </section>
+
+  <section id="tab-photo" hidden>
+    <p class="hint">Screenshot the Crossplay board in the app, then load it here. Uses Google's free Gemini API — your key is stored only on this phone.</p>
+    <div class="row">
+      <label>Gemini API key</label>
+      <input id="apikey" type="password" autocomplete="off" placeholder="AIza...">
+      <button id="savekey">Save</button>
+    </div>
+    <p class="hint">Get a free key: aistudio.google.com → Get API key → Create.</p>
+    <div class="row">
+      <input type="file" id="photo" accept="image/*">
+      <button id="read" class="primary">Read board</button>
+    </div>
+    <img id="preview" hidden>
+    <div id="photo-status"></div>
+  </section>
+</main>
+
+<script src="solver.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

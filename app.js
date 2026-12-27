@@ -1,0 +1,223 @@
+// Crossplay Helper UI
+const $ = s => document.querySelector(s);
+let board = Array.from({ length: SIZE }, () => Array(SIZE).fill(''));
+let editMode = true, sel = null;
+
+// ---------- tabs ----------
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
+  document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== 'tab-' + t.dataset.tab);
+});
+
+// ---------- board render ----------
+const boardEl = $('#board');
+const cells = [];
+for (let r = 0; r < SIZE; r++) {
+  for (let c = 0; c < SIZE; c++) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    d.dataset.r = r; d.dataset.c = c;
+    boardEl.appendChild(d);
+    cells.push(d);
+    d.onclick = () => { if (editMode) select(r, c); };
+  }
+}
+function cellEl(r, c) { return cells[r * SIZE + c]; }
+
+function render(highlight) {
+  for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) {
+    const d = cellEl(r, c), v = board[r][c], b = BONUS[r + ',' + c];
+    d.className = 'cell';
+    d.innerHTML = '';
+    if (v) {
+      d.classList.add('tile');
+      if (v !== v.toUpperCase()) d.classList.add('blank');
+      d.textContent = v.toUpperCase();
+    } else if (r === CENTER && c === CENTER) {
+      d.classList.add('star');
+      d.innerHTML = '<span class="b" style="color:#744d00;font-size:1em">★</span>';
+    } else if (b) {
+      d.classList.add('b' + b);
+      d.innerHTML = `<span class="b">${b[0] === '3' ? '3' : '2'}${b[1]}</span>`;
+    }
+    if (sel && sel[0] === r && sel[1] === c) d.classList.add('sel');
+    if (highlight) {
+      const t = highlight.find(t => t.r === r && t.c === c);
+      if (t) {
+        d.classList.add(t.isNew ? 'newtile' : 'cross');
+        d.textContent = t.ch;
+      }
+    }
+  }
+}
+
+function select(r, c) {
+  sel = (sel && sel[0] === r && sel[1] === c) ? null : [r, c];
+  $('#palette').hidden = !sel;
+  render();
+}
+
+// ---------- palette ----------
+const pal = $('#pal-letters');
+'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(l => {
+  const b = document.createElement('button');
+  b.textContent = l;
+  b.onclick = () => placeLetter(l);
+  pal.appendChild(b);
+});
+let blankNext = false;
+$('#palette').onclick = e => {
+  const l = e.target.dataset && e.target.dataset.l;
+  if (!l) return;
+  if (l === 'del') { if (sel) { board[sel[0]][sel[1]] = ''; step(1); } }
+  else if (l === 'blank') { blankNext = true; setStatus('Tap the letter the blank stands for.'); }
+  else if (l === 'close') { sel = null; blankNext = false; $('#palette').hidden = true; render(); }
+};
+function placeLetter(l) {
+  if (!sel) return;
+  board[sel[0]][sel[1]] = blankNext ? l.toLowerCase() : l;
+  blankNext = false;
+  step(1);
+}
+function step(dx) {
+  if (!sel) return;
+  let [r, c] = sel;
+  c += dx;
+  if (c >= SIZE) { c = 0; r = (r + 1) % SIZE; }
+  if (c < 0) { c = SIZE - 1; r = (r - 1 + SIZE) % SIZE; }
+  sel = [r, c];
+  render();
+}
+// Keyboard entry when a cell is selected.
+document.addEventListener('keydown', e => {
+  if (!sel || !editMode) return;
+  const k = e.key;
+  if (/^[a-zA-Z]$/.test(k)) { board[sel[0]][sel[1]] = e.shiftKey ? k.toLowerCase() : k.toUpperCase(); step(1); }
+  else if (k === 'Backspace' || k === 'Delete') { board[sel[0]][sel[1]] = ''; step(-1); }
+  else if (k === 'ArrowRight') step(1);
+  else if (k === 'ArrowLeft') step(-1);
+});
+
+// Long-press / right-click a tile to toggle blank.
+let pressTimer;
+boardEl.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const d = e.target.closest('.cell'); if (!d) return;
+  const r = +d.dataset.r, c = +d.dataset.c, v = board[r][c];
+  if (v) { board[r][c] = v === v.toUpperCase() ? v.toLowerCase() : v.toUpperCase(); render(); }
+});
+boardEl.addEventListener('touchstart', e => {
+  const d = e.target.closest('.cell'); if (!d) return;
+  pressTimer = setTimeout(() => {
+    const r = +d.dataset.r, c = +d.dataset.c, v = board[r][c];
+    if (v) { board[r][c] = v === v.toUpperCase() ? v.toLowerCase() : v.toUpperCase(); sel = null; render(); }
+  }, 600);
+});
+boardEl.addEventListener('touchend', () => clearTimeout(pressTimer));
+
+// ---------- solve ----------
+$('#edit-toggle').onclick = () => {
+  editMode = !editMode;
+  $('#edit-toggle').classList.toggle('on', editMode);
+  if (!editMode) { sel = null; $('#palette').hidden = true; render(); }
+};
+$('#clear').onclick = () => { board = board.map(r => r.map(() => '')); $('#moves').innerHTML = ''; render(); };
+
+$('#solve').onclick = () => {
+  const rack = $('#rack').value.toUpperCase().replace(/[^A-Z?]/g, '');
+  if (rack.length > 7) return setStatus('Rack max 7 tiles.');
+  setStatus('Searching…');
+  setTimeout(() => {
+    const t0 = performance.now();
+    const moves = findMoves(board, rack);
+    setStatus(`${moves.length} legal moves in ${(performance.now() - t0).toFixed(0)}ms`);
+    showMoves(moves.slice(0, 25));
+  }, 30);
+};
+
+function setStatus(s) { $('#status').textContent = s; }
+
+function showMoves(moves) {
+  const ol = $('#moves');
+  ol.innerHTML = '';
+  moves.forEach(m => {
+    const li = document.createElement('li');
+    const pos = String.fromCharCode(65 + m.row) + (m.col + 1) + (m.dir === 'D' ? '↓' : '→');
+    li.innerHTML = `<span class="mv-score">${m.score}</span><b>${m.word}</b>` +
+      `<span class="mv-pos">${pos}</span>` +
+      (m.cross.length ? `<span class="mv-pos">+ ${m.cross.map(x => x.word).join(', ')}</span>` : '');
+    li.onclick = () => render(m.tiles);
+    ol.appendChild(li);
+  });
+  if (!moves.length) ol.innerHTML = '<li>No legal moves — try swapping tiles.</li>';
+}
+
+// ---------- word finder ----------
+$('#f-go').onclick = () => {
+  const rack = $('#f-rack').value.toUpperCase().replace(/[^A-Z?]/g, '');
+  const pat = $('#f-pattern').value.toUpperCase();
+  if (!pat) return;
+  const res = findWords(rack, pat, $('#f-fixed').checked);
+  const ol = $('#f-results');
+  ol.innerHTML = res.slice(0, 100).map(w =>
+    `<li><span class="mv-score">${baseScore(w)}</span><b>${w}</b></li>`).join('') ||
+    '<li>No matches.</li>';
+  if (res.length > 100) ol.innerHTML += `<li class="hint">…and ${res.length - 100} more</li>`;
+};
+
+// ---------- photo mode (Gemini) ----------
+$('#apikey').value = localStorage.getItem('gemini_key') || '';
+$('#savekey').onclick = () => {
+  localStorage.setItem('gemini_key', $('#apikey').value.trim());
+  $('#photo-status').textContent = 'Key saved on this device.';
+};
+$('#photo').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const img = $('#preview');
+  img.src = URL.createObjectURL(f);
+  img.hidden = false;
+};
+$('#read').onclick = async () => {
+  const key = localStorage.getItem('gemini_key');
+  const f = $('#photo').files[0];
+  if (!key) return $('#photo-status').textContent = 'Add your Gemini API key first.';
+  if (!f) return $('#photo-status').textContent = 'Choose a screenshot first.';
+  $('#photo-status').textContent = 'Reading board…';
+  try {
+    const data = await fileToB64(f);
+    const res = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + key,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [
+          { text: 'This is a screenshot of the NYT Crossplay game (a 15x15 board like Scrabble). ' +
+            'Read the board and the player\'s tile tray. Reply with ONLY JSON, no markdown: ' +
+            '{"board":["...............", ... exactly 15 strings of 15 chars, "." for empty, ' +
+            'uppercase letters for tiles, lowercase for blank tiles], "rack":"XXXXXXX" ' +
+            '(up to 7 tray letters, "?" for blank tiles)}. Best guess if unsure.' },
+          { inline_data: { mime_type: f.type || 'image/jpeg', data } }] }] }) });
+    const j = await res.json();
+    const txt = j.candidates[0].content.parts[0].text.replace(/```json|```/g, '');
+    const g = JSON.parse(txt);
+    if (!g.board || g.board.length !== 15) throw new Error('Bad board read');
+    board = g.board.map(row => row.padEnd(15, '.').slice(0, 15).split('').map(ch => ch === '.' ? '' : ch));
+    if (g.rack) $('#rack').value = g.rack;
+    $('#photo-status').textContent = 'Board loaded — check it on the Board tab, fix any misreads, then Find best moves.';
+    document.querySelector('[data-tab="board"]').click();
+    render();
+  } catch (e) {
+    $('#photo-status').textContent = 'Could not read the image: ' + e.message + ' — try a tighter screenshot of just the board.';
+  }
+};
+function fileToB64(f) {
+  return new Promise((ok, err) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result.split(',')[1]);
+    r.onerror = err;
+    r.readAsDataURL(f);
+  });
+}
+
+// ---------- boot ----------
+loadDict().then(n => setStatus(`Dictionary ready (${n.toLocaleString()} words). Tap a cell to edit.`));
+render();
