@@ -112,6 +112,28 @@ function openedBonus(board, tiles, before) {
   return [...reachableWM(b2)].filter(x => !before.has(x));
 }
 
+// Every contiguous run of 2+ tiles on a real board must be a valid word.
+// Returns [{word, row, col, dir}] for runs not in the dictionary.
+function invalidRuns(board) {
+  const bad = [];
+  for (let dir = 0; dir < 2; dir++) {
+    for (let row = 0; row < SIZE; row++) {
+      let run = '', start = 0;
+      const at = (r, c) => dir ? board[c][r] : board[r][c];
+      for (let c = 0; c <= SIZE; c++) {
+        const t = c < SIZE ? at(row, c) : '';
+        if (t) { if (!run) start = c; run += t.toUpperCase(); }
+        else {
+          if (run.length > 1 && !DICT.has(run))
+            bad.push({ word: run, row: dir ? start : row, col: dir ? row : start, dir: dir ? 'D' : 'A' });
+          run = '';
+        }
+      }
+    }
+  }
+  return bad;
+}
+
 function genWord(counts0, at, row, L, R, dir, board, boardEmpty, moves) {
   const len = R - L + 1;
   const placed = new Array(len);

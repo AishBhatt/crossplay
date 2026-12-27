@@ -123,6 +123,13 @@ $('#edit-toggle').onclick = () => {
 };
 $('#clear').onclick = () => { board = board.map(r => r.map(() => '')); $('#moves').innerHTML = ''; render(); };
 
+function boardWarnings() {
+  const bad = invalidRuns(board);
+  if (!bad.length) return '';
+  return ' ⚠ suspicious words on board — tap those cells to fix: ' +
+    bad.map(x => `${x.word} (${String.fromCharCode(65 + x.row)}${x.col + 1}${x.dir === 'D' ? '↓' : '→'})`).join(', ');
+}
+
 $('#solve').onclick = () => {
   const rack = $('#rack').value.toUpperCase().replace(/[^A-Z?]/g, '');
   if (rack.length > 7) return setStatus('Rack max 7 tiles.');
@@ -130,7 +137,7 @@ $('#solve').onclick = () => {
   setTimeout(() => {
     const t0 = performance.now();
     lastMoves = findMoves(board, rack);
-    setStatus(`${lastMoves.length} legal moves in ${(performance.now() - t0).toFixed(0)}ms`);
+    setStatus(`${lastMoves.length} legal moves in ${(performance.now() - t0).toFixed(0)}ms` + boardWarnings());
     showMoves(lastMoves.slice(0, 25));
   }, 30);
 };
@@ -387,7 +394,10 @@ $('#read').onclick = async () => {
         board[r][c] = String(ch);
     });
     if (g.rack) $('#rack').value = g.rack.replace(/[^A-Za-z?]/g, '').toUpperCase();
-    $('#photo-status').textContent = 'Board loaded — check it on the Board tab, fix any misreads, then Find best moves.';
+    const warn = boardWarnings();
+    $('#photo-status').textContent = warn
+      ? 'Board loaded — WARNING, some words look wrong:' + warn
+      : 'Board loaded — check it on the Board tab, fix any misreads, then Find best moves.';
     document.querySelector('[data-tab="board"]').click();
     render();
   } catch (e) {
