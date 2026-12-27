@@ -7,13 +7,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Crossplay Helper</title>
 <!-- no manifest: iOS start_url strips ?key=; bookmark keeps full URL -->
-<link rel="apple-touch-icon" href="icon.png?v=13">
-<link rel="icon" href="icon.png?v=13">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="apple-touch-icon" href="icon.png?v=14">
+<link rel="icon" href="icon.png?v=14">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <header>
-  <h1>Crossplay Helper</h1><span id="ver">v13</span>
+  <h1>Crossplay Helper</h1><span id="ver">v14</span>
 </header>
 
 <nav class="tabs">
@@ -73,9 +73,11 @@
     <p class="hint">Screenshot the Crossplay board in the app, then load it here. Uses Google's free Gemini API — your key is stored only on this phone.</p>
     <div class="row">
       <label>Gemini API key</label>
-      <input id="apikey" type="password" autocomplete="off" placeholder="AIza...">
+      <input id="apikey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="AIza...">
       <button id="savekey">Save</button>
+      <button id="testkey">Test</button>
     </div>
+    <div id="keyecho" class="hint"></div>
     <p class="hint">Get a free key: aistudio.google.com → Get API key → Create.</p>
     <div class="row">
       <input type="file" id="photo" accept="image/*">
@@ -86,7 +88,7 @@
   </section>
 </main>
 
-<script src="solver.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="solver.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

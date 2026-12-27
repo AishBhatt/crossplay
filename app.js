@@ -174,7 +174,7 @@ $('#f-go').onclick = () => {
 
 // ---------- word finder: read letters from a photo ----------
 $('#f-read').onclick = async () => {
-  const key = localStorage.getItem('gemini_key');
+  const key = getKey();
   const f = $('#f-photo').files[0];
   if (!key) return alert('Add your Gemini API key in the Photo tab first.');
   if (!f) return alert('Choose a photo of your tiles first.');
@@ -199,10 +199,34 @@ if (urlKey) {
   // Keep ?key= in the URL so Add-to-Home-Screen bakes it into the icon.
   $('#photo-status').textContent = 'Key saved from link ✓';
 }
-$('#apikey').value = localStorage.getItem('gemini_key') || '';
+function getKey() { return (localStorage.getItem('gemini_key') || '').trim(); }
+function keyEcho() {
+  const k = getKey();
+  $('#keyecho').textContent = k
+    ? `stored key: ${k.slice(0, 6)}…${k.slice(-4)} (${k.length} chars)`
+    : 'no key stored';
+}
+$('#apikey').value = getKey();
+keyEcho();
 $('#savekey').onclick = () => {
   localStorage.setItem('gemini_key', $('#apikey').value.trim());
+  keyEcho();
   $('#photo-status').textContent = 'Key saved on this device.';
+};
+$('#testkey').onclick = async () => {
+  const key = getKey();
+  if (!key) return $('#photo-status').textContent = 'No key stored.';
+  $('#photo-status').textContent = 'Testing key…';
+  try {
+    const res = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + key,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: 'say OK' }] }] }) });
+    const j = await res.json();
+    $('#photo-status').textContent = res.ok
+      ? 'Key works ✓'
+      : 'Key rejected: ' + ((j.error && j.error.message) || res.status);
+  } catch (e) { $('#photo-status').textContent = 'Test failed: ' + e.message; }
 };
 $('#photo').onchange = e => {
   const f = e.target.files[0];
@@ -239,7 +263,7 @@ async function readImage(key, prompt, data, mime) {
   throw new Error(errs.join(' | '));
 }
 $('#read').onclick = async () => {
-  const key = localStorage.getItem('gemini_key');
+  const key = getKey();
   const f = $('#photo').files[0];
   if (!key) return $('#photo-status').textContent = 'Add your Gemini API key first.';
   if (!f) return $('#photo-status').textContent = 'Choose a screenshot first.';
