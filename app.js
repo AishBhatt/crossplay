@@ -203,7 +203,7 @@ function getKey() { return (localStorage.getItem('gemini_key') || '').trim(); }
 function keyEcho() {
   const k = getKey();
   $('#keyecho').textContent = k
-    ? `stored key: ${k.slice(0, 6)}…${k.slice(-4)} (${k.length} chars)`
+    ? `stored key (${k.length} chars): ${k}`
     : 'no key stored';
 }
 $('#apikey').value = getKey();
