@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><h1>Crossplay Helper — PROOF</h1></header>
+<main>
+<p class="hint">LEFT: your real game (verified: RES at cols 2-4, S under G → JAGS ✓). RIGHT: my board — DASHED outline = suggested move, solid brown = your tiles. Top move is now EVIL/VILE down col 2 = 25pts (HIVE = 20pts, same as your game scored).</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap"><div><img src="real_board.png" style="max-width:300px;border:1px solid #ccc;border-radius:6px"></div><div style="flex:1;min-width:300px">
+<div id="board"></div>
+<div id="status"></div>
+</div></div><ol id="moves"></ol>
+</main>
+<script src="solver.js"></script>
+<script>
+const tiles = [[2,9,'C'],[3,7,'T'],[3,9,'I'],[4,6,'Y'],[4,7,'A'],[4,8,'M'],[4,9,'S'],[5,6,'O'],[5,7,'X'],[5,8,'O'],[6,4,'J'],[6,5,'O'],[6,7,'E'],[6,8,'R'],[7,3,'T'],[7,4,'A'],[7,5,'M'],[7,6,'E'],[7,7,'D'],[8,4,'G'],[8,5,'A'],[8,6,'N'],[9,2,'R'],[9,3,'E'],[9,4,'s']];
+const board = Array.from({length:SIZE},()=>Array(SIZE).fill(''));
+tiles.forEach(([r,c,ch])=>board[r][c]=ch);
+const boardEl = document.getElementById('board');
+const cells = [];
+for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++){const d=document.createElement('div');d.className='cell';boardEl.appendChild(d);cells.push(d);}
+let highlight = null;
+function render(){
+  for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++){
+    const d=cells[r*SIZE+c], v=board[r][c], b=BONUS[r+','+c];
+    d.className='cell'; d.innerHTML='';
+    if (v){d.classList.add('tile'); if(v!==v.toUpperCase())d.classList.add('blank'); d.textContent=v.toUpperCase();}
+    else if (r===CENTER&&c===CENTER){d.classList.add('star');d.innerHTML='<span class="b" style="color:#744d00;font-size:1em">★</span>';}
+    else if (b){d.classList.add('b'+b);d.innerHTML=`<span class="b">${b[0]==='3'?'3':'2'}${b[1]}</span>`;}
+    if (highlight){const t=highlight.find(t=>t.r===r&&t.c===c); if(t){d.classList.add(t.isNew?'newtile':'cross');d.textContent=t.ch;}}
+  }
+}
+loadDict().then(()=>{
+  const moves = findMoves(board,'EIVHLUT');
+  document.getElementById('status').textContent = moves.length + ' legal moves — tap one to preview';
+  highlight = moves[0].tiles; render();
+  const ol=document.getElementById('moves');
+  moves.slice(0,10).forEach(m=>{
+    const li=document.createElement('li');
+    li.innerHTML=`<span class="mv-score">${m.score}</span><b>${m.word}</b><span class="mv-pos">${String.fromCharCode(65+m.row)}${m.col+1}${m.dir==='D'?'↓':'→'}</span>`+(m.cross.length?`<span class="mv-pos">+ ${m.cross.map(x=>x.word).join(', ')}</span>`:'');
+    li.onclick=()=>{highlight=m.tiles;render();};
+    ol.appendChild(li);
+  });
+});
+</script></body></html>
